@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.25.0
+
+### Added
+
+- **Gap** next to the nameplate side: how many pixels a set on the target's nameplate sits out from the plate's edge, up from its top or out from its side. Dragging the set while unlocked changes it too. Also `/osa plate <n> gap <px>`, or `/osa plate <n> above|left|right <px>`.
+
+### Changed
+
+- **Grow** fills a set's spots by where they sit, left to right then down, so there's never a gap: with all icons up they sit as placed, and when one goes, the ones after it slide back. It used to follow the order of the alert list, so the first spot could be anywhere in the set.
+
+### Fixed
+
+- The "sec, 0 = auto (20)" hint beside a debuff alert's Lasts box ran past the options window's edge. It's shorter now ("sec, auto 20") and stays inside the window.
+- A set that had been on the target's nameplate couldn't be dragged after it was taken off it, until a reload. Shift-dragging an icon out still worked.
+
 ## 0.24.0
 
 ### Added

@@ -1512,6 +1512,12 @@ local function ApplyLayout()
     local plate
     for i, bar in ipairs(db.bars) do
         local a = anchors[i]
+        -- once on a nameplate, the game keeps a frame's place secret even after it's moved off,
+        -- so it can't be dragged and dropped any more: a set off the plate gets a fresh one
+        if a and a.plated and not bar.plate then
+            a:Hide()
+            a = nil
+        end
         if not a then
             a = CreateFrame("Frame", nil, holder)
             a:SetMovable(true)
@@ -1528,6 +1534,7 @@ local function ApplyLayout()
             local ps = PlateSide(bar)
             if plate and pcall(a.SetPoint, a, ps[1], plate, ps[2], bar.px or ps[3], bar.py or ps[4]) then
                 a.plate = plate
+                a.plated = true
             else
                 a:ClearAllPoints()
             end
@@ -1700,7 +1707,7 @@ function OSA.Grows(a)
     return bar and bar.grow or false
 end
 
--- the set alert a is in grows: its showing icons fill its spots in the alerts' order
+-- the set alert a is in grows: its showing icons fill its spots from the first one on, with no gap
 function OSA.SetGrow(a, on)
     SyncBars()
     local bar = BarOf(a)
@@ -1724,6 +1731,29 @@ function OSA.SetPlateSide(a, side)
     ApplyLayout()
 end
 
+-- how far the alert's set sits out from its side of the plate. It's the part of the set's offset
+-- from the plate away from it, so dragging the set changes it too.
+function OSA.PlateGapOf(a)
+    local bar = BarOf(a)
+    if not bar then return 0 end
+    local ps = PlateSide(bar)
+    local x, y = bar.px or ps[3], bar.py or ps[4]
+    local side = bar.side or "top"
+    return side == "top" and y or (side == "left" and -x or x)
+end
+
+function OSA.SetPlateGap(a, n)
+    SyncBars()
+    local bar = BarOf(a)
+    if not bar or type(n) ~= "number" then return end
+    n = math.max(-100, math.min(200, math.floor(n + 0.5)))
+    local ps = PlateSide(bar)
+    bar.px, bar.py = bar.px or ps[3], bar.py or ps[4]
+    local side = bar.side or "top"
+    if side == "top" then bar.py = n elseif side == "left" then bar.px = -n else bar.px = n end
+    ApplyLayout()
+end
+
 local function BarIndex(bar)
     for i, b in ipairs(DB().bars) do
         if b == bar then return i end
@@ -1736,18 +1766,15 @@ local function PlaceIcons(bar, showing)
     local shape = Shape(bar)
     local out = {}
     if bar.grow then
-        -- the placed icons are spots, in the alerts' order. The showing icons take them in that
-        -- order, so they fill the first spots and close up when one goes.
-        local rank = {}
-        for i, a in ipairs(DB().alerts) do rank[AlertKey(a)] = i end
+        -- the placed icons are spots, in reading order (left to right, then down). The showing
+        -- icons take them in the order of their own spots, so they fill the first ones with no
+        -- gap, sit as placed when all show, and close up when one goes.
         local spots, list = {}, {}
         for _, cell in ipairs(bar.cells) do
             table.insert(spots, cell)
             if showing[cell.key] then table.insert(list, cell) end
         end
         local function Before(p, q)
-            local rp, rq = rank[p.key] or math.huge, rank[q.key] or math.huge
-            if rp ~= rq then return rp < rq end
             return p.r < q.r or (p.r == q.r and p.c < q.c)
         end
         table.sort(spots, Before)
@@ -3230,7 +3257,8 @@ local HELP = {
     "/osa size <size> - every icon's size, 0 = " .. SIZE,
     "/osa size <n> <size|off> - alert n's own icon size, off = the size above",
     "/osa plate <n> on|off|above|left|right - put alert n's icon, and the icons snapped to it, on your target's nameplate",
-    "/osa grow <n> on|off - alert n's set fills its spots in the list's order, so showing icons close up",
+    "/osa plate <n> gap <px> - how far alert n's set sits out from the nameplate",
+    "/osa grow <n> on|off - alert n's set fills its spots from the first (left, then down), so showing icons close up",
     "/osa height <n> <size|off> - alert n's own icon height, the picture is cropped to fit, off = square",
     "/osa border <n> action|thin|thick|none - alert n's icon border: the action bar's frame, a thin or thick black edge, or none",
     "/osa lock - lock or unlock the icons. Unlocked, drag an icon to move its set, Shift-drag to pull "
@@ -3580,30 +3608,38 @@ SlashCmdList.OPCOWSSPELLALERTS = function(msg)
         a.border = value ~= "thin" and value or nil
         Print(Describe(tonumber(n), a))
     elseif cmd == "plate" then
-        local n, value = rest:match("^(%d+)%s+(%a+)$")
+        local n, value, gap = rest:match("^(%d+)%s+(%a+)$")
+        if not n then
+            n, gap = rest:match("^(%d+)%s+gap%s+(%-?%d+)$")
+            value = gap and "on"
+            if not n then n, value, gap = rest:match("^(%d+)%s+(%a+)%s+(%-?%d+)$") end
+        end
         local a = Alert(n)
         value = value and value:lower()
         local side = ({ above = "top", top = "top", left = "left", right = "right" })[value or ""]
-        if not (a and (value == "on" or value == "off" or side)) then
-            Print("/osa plate <n> on|off|above|left|right, n is the alert's number in /osa list. Its whole set moves.")
+        if not (a and (value == "on" or value == "off" or side) and not (gap and value == "off")) then
+            Print("/osa plate <n> on|off|above|left|right [gap], or /osa plate <n> gap <px>: n is the alert's number "
+                .. "in /osa list, gap the pixels between the icons and the plate. Its whole set moves.")
             return
         end
         if side then OSA.SetPlateSide(a, side) end
         OSA.SetPlate(a, value ~= "off")
+        if value ~= "off" and gap then OSA.SetPlateGap(a, tonumber(gap)) end
         local where = ({ top = "above", left = "left of", right = "right of" })[OSA.PlateSideOf(a)]
-        Print(a.spell .. (value ~= "off" and ("'s set is " .. where .. " your target's nameplate, or where it "
+        Print(a.spell .. (value ~= "off" and ("'s set is " .. OSA.PlateGapOf(a) .. " px " .. where
+            .. " your target's nameplate, or where it "
             .. "was while the target has none.") or "'s set is back in its own spot."))
     elseif cmd == "grow" then
         local n, value = rest:match("^(%d+)%s+(%a+)$")
         local a = Alert(n)
         value = value and value:lower()
         if not (a and (value == "on" or value == "off")) then
-            Print("/osa grow <n> on|off: alert n's set fills its spots in the list's order, so the showing "
+            Print("/osa grow <n> on|off: alert n's set fills its spots from the first (left, then down), so the showing "
                 .. "icons close up. n is the alert's number in /osa list.")
             return
         end
         OSA.SetGrow(a, value == "on")
-        Print(a.spell .. (value == "on" and "'s set grows: its icons take its first free spots, in the list's order."
+        Print(a.spell .. (value == "on" and "'s set grows: its icons fill its first spots, left to right then down, with no gap."
             or "'s set keeps each icon in its own spot."))
     elseif cmd == "lock" or cmd == "unlock" then
         db.unlocked = not db.unlocked or nil

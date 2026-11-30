@@ -24,12 +24,12 @@
 - **Hide on the wrong target**, ex: Exorcism on anything but undead and demons, or whenever the spell can't be cast on your target, out of range too.
 - Play its own **sound**: ping, raid warning, ready check, alarm, or none.
 - Have its own **icon size**, square or not: a wide icon keeps its picture's shape and crops its top and bottom.
-- Sit **on your target's nameplate**, above it or to its left or right, and follow it.
+- Sit **on your target's nameplate**, above it or to its left or right, with the gap from it you pick, and follow it.
 
 ## Icons
 
 - Each icon gets a thin black edge, or pick the action bar's thin dark frame, a thick black edge, or none, per alert.
-- **Grow**, per set: the icons that are showing fill the set's first spots, in the list's order, and slide over to close up when one goes. A new icon comes out from under the others, and one that goes is covered by them.
+- **Grow**, per set: the icons that are showing fill the set's first spots, left to right then down, with no gap, and slide over to close up when one goes. A new icon comes out from under the others, and one that goes is covered by them.
 - Unlock to move them. Drag an icon to move its set, **Shift-drag** to pull it out on its own, and drop it touching other icons to snap to them.
 - **Test** shows every icon for 3 seconds, so you can place them out of combat.
 

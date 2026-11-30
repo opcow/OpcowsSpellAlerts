@@ -803,8 +803,13 @@ local function CreateConfig()
     lasts:SetPoint("LEFT", lastsLabel, "RIGHT", 8, 0)
     local lastsHint = Label(edit, "", "GameFontDisableSmall")
     lastsHint:SetPoint("LEFT", lasts, "RIGHT", 6, 0)
+    -- kept inside the window: cut short rather than running past its edge
+    lastsHint:SetPoint("RIGHT", edit, "RIGHT", -6, 0)
+    lastsHint:SetJustifyH("LEFT")
+    lastsHint:SetWordWrap(false)
     Tooltip(lasts, "Debuff length", "How many seconds the debuff lasts, used when the game hides auras in "
-        .. "combat. 0 reads it from the spell's tooltip, or from the debuff itself when it can.")
+        .. "combat. 0 = auto: it's read from the spell's tooltip, or from the debuff itself when it can, "
+        .. "and the hint beside it shows that length.")
 
     -- usable and combo point alerts: by default they wait for a fight or an enemy target, or a
     -- spell that's always usable would always show
@@ -1116,7 +1121,7 @@ local function CreateConfig()
     end)
     plate:SetPoint("BOTTOMLEFT", up, "TOPLEFT", -2, 30)
     plate:SetHitRectInsets(0, -140, 0, 0)
-    local plateSide = Cycle(edit, 80, function(dir)
+    local plateSide = Cycle(edit, 60, function(dir)
         local a = Selected()
         if not a then return end
         OSA.SetPlateSide(a, Step(OSA.PLATE_SIDES, OSA.PlateSideOf(a), dir))
@@ -1126,6 +1131,19 @@ local function CreateConfig()
     Tooltip(plateSide, "Side of the nameplate", "Where on the nameplate the icons go: above it, or to its "
         .. "left or right. Changing it puts them back against the plate's edge, then drag them while "
         .. "unlocked to move them from there.\n\nClick for the next side, right-click for the one before.")
+    -- how far the set sits out from the plate
+    local plateGapLabel = Label(edit, "Gap", "GameFontHighlightSmall")
+    plateGapLabel:SetPoint("LEFT", plateSide, "RIGHT", 6, 0)
+    local plateGap = NumberBox(edit, 28, function() return Selected() and OSA.PlateGapOf(Selected()) or 0 end,
+        function(n)
+            local a = Selected()
+            if a then OSA.SetPlateGap(a, n) end
+        end)
+    plateGap:SetPoint("LEFT", plateGapLabel, "RIGHT", 4, 0)
+    plateSide.gap, plateSide.gapLabel = plateGap, plateGapLabel
+    Tooltip(plateGap, "Gap from the nameplate", "How many pixels the icons sit out from the nameplate's "
+        .. "edge: up from its top when they're above it, out from its side when they're beside it. Dragging "
+        .. "them while unlocked changes it too.\n\n4 is where they start.")
     Tooltip(plate, "On the target's nameplate", "The icon, and the icons snapped to it, sit on your "
         .. "target's nameplate, above it or to its side. Unlock the icons and drag them to place them on the plate. "
         .. "While the target has no nameplate showing, they go where they were, which you place by "
@@ -1138,13 +1156,12 @@ local function CreateConfig()
         if a then OSA.SetGrow(a, v) end
         OSA.Changed()
     end)
-    grow:SetPoint("LEFT", plateSide, "RIGHT", 12, 0)
+    grow:SetPoint("LEFT", plateGap, "RIGHT", 8, 0)
     grow:SetHitRectInsets(0, -40, 0, 0)
-    Tooltip(grow, "Grow", "The icon's set fills up instead of keeping each icon in its own spot. The spots "
-        .. "are where its icons are placed, taken in the list's order: the first icon to show goes in the "
-        .. "spot of the set's highest alert in the list, the next in the following spot, and when one goes, "
-        .. "the ones after it slide back. Use Move up and Move down to order the spots. Unlocked, each icon "
-        .. "shows its spot's number.\n\nIn combat, an icon the game shows or hides for the addon keeps its "
+    Tooltip(grow, "Grow", "The icon's set fills up from its first spot, with no gap, instead of keeping each "
+        .. "icon in its own spot. The spots are where its icons are placed, left to right, then down. The "
+        .. "showing icons keep that order: with all of them up they sit as placed, and when one goes, the ones "
+        .. "after it slide back. Unlocked, each icon shows its spot's number.\n\nIn combat, an icon the game shows or hides for the addon keeps its "
         .. "spot, so it can leave a gap.")
 
     -- the icon's border
@@ -1185,7 +1202,7 @@ local function CreateConfig()
         return text
     end)
 
-    local editWidgets = { lookButton, borderLabel, border, plate, plateSide, grow, iconBy, iconHeight, icon, name, on, whenLabel, when, cpLabel, cp, cpHint, condTitle, condHint, soundLabel, sound,
+    local editWidgets = { lookButton, borderLabel, border, plate, plateSide, plateGapLabel, plateGap, grow, iconBy, iconHeight, icon, name, on, whenLabel, when, cpLabel, cp, cpHint, condTitle, condHint, soundLabel, sound,
         play, flashLabel, flashBox, flashHint, earlyLabel, earlyBox, earlyHint, up, down, iconSizeLabel, iconSize,
         iconSizeHint }
     -- shown only for alerts that need the spell castable
@@ -1343,13 +1360,17 @@ local function CreateConfig()
             plate:SetChecked(OSA.OnPlate(a) and true or false)
             plateSide:SetText(({ top = "Above", left = "Left", right = "Right" })[OSA.PlateSideOf(a)])
             plateSide:SetEnabled(OSA.OnPlate(a) and true or false)
+            -- the gap box hangs off the side button: this function is at Lua's upvalue limit
+            ShowNumber(plateSide.gap)
+            if OSA.OnPlate(a) then plateSide.gap:Enable() else plateSide.gap:Disable() end
+            plateSide.gapLabel:SetFontObject(OSA.OnPlate(a) and "GameFontHighlightSmall" or "GameFontDisableSmall")
             grow:SetChecked(OSA.Grows(a) and true or false)
             border:SetText(OSA.BORDER_NAMES[a.border or "thin"])
             lookButton:SetText(a.looks and ("Look (%d)..."):format(#a.looks) or "Look...")
             ShowNumber(iconHeight)
             iconSizeHint:SetText("0 = " .. (db.size > 0 and db.size or OSA.SIZE))
             local auto = a.kind == "debuff" and AutoDuration(a)
-            lastsHint:SetText(a.duration and "sec" or (auto and ("sec, 0 = auto (" .. auto .. ")") or "sec, 0 = auto"))
+            lastsHint:SetText(a.duration and "sec" or (auto and ("sec, auto " .. auto) or "sec, 0 = auto"))
             up:SetEnabled(selected > 1)
             down:SetEnabled(selected < #alerts)
         end
