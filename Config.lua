@@ -6,10 +6,11 @@ local ROW_HEIGHT = 20
 local WIDTH = 420
 local ICON = "Interface\\Icons\\Ability_Warrior_Challange"
 -- the kinds in the order the "Alert when" button cycles through them
-local KINDS = { "usable", "combo", "debuff", "aura" }
+-- ("missing" is a debuff alert with a.missing set)
+local KINDS = { "usable", "combo", "debuff", "missing", "aura" }
 local POWER_TEXT = { show = "Show it", dim = "Dim it", hide = "Hide it" }
 local KIND_TEXT = { usable = "It's usable", combo = "Combo points reach", debuff = "My debuff falls off",
-    aura = "A debuff is on the target" }
+    missing = "My debuff is missing", aura = "A debuff is on the target" }
 local COND_LABELS = {
     dead = "Dead", instance = "Instance", party = "Party", raid = "Raid",
     resting = "Resting", taxi = "Taxi", combat = "Combat", mounted = "Mounted",
@@ -613,7 +614,8 @@ local function Summary(a)
     if a.kind == "debuff" then
         local id = OSA.AlertSpell(a)
         local d = a.duration or (id and OSA.DebuffDuration(a, id, 5))
-        return (d and ("debuff falls off (%s sec)"):format(d) or "debuff falls off (length unknown)") .. cp .. early
+        local what = a.missing and "debuff missing" or "debuff falls off"
+        return what .. (d and (" (%s sec)"):format(d) or " (length unknown)") .. cp .. early
     end
     return "usable" .. (a.anytime and ", no target needed" or "") .. cp .. at
 end
@@ -755,7 +757,9 @@ local function CreateConfig()
     local when = Cycle(edit, 170, function(dir)
         local a = Selected()
         if not a then return end
-        a.kind = Step(KINDS, a.kind, dir)
+        local kind = Step(KINDS, a.missing and "missing" or a.kind, dir)
+        a.kind = kind == "missing" and "debuff" or kind
+        a.missing = kind == "missing" or nil
         if a.kind == "combo" then
             a.cp = a.cp or 0
         elseif a.cp and a.cp <= 0 then
@@ -771,6 +775,8 @@ local function CreateConfig()
         .. "|cffffd100My debuff falls off:|r your debuff on the target you're fighting has run out, "
         .. "ex: Rupture. It's timed from your cast when the game hides auras in combat, so it may "
         .. "not notice a debuff removed early.\n"
+        .. "|cffffd100My debuff is missing:|r the same, and also whenever it isn't on your enemy "
+        .. "target at all, in or out of combat, ex: Serpent Sting before you've put it on.\n"
         .. "|cffffd100A debuff is on the target:|r the icon shows while the debuff is on your target, "
         .. "ex: Frostbite, which procs at random. In combat the game's own debuff button shows it. "
         .. "Add debuffs that aren't your spells with \"Debuff by name...\".")
@@ -934,7 +940,10 @@ local function CreateConfig()
             or "Hide the icon while your target isn't one the spell can be cast on, or you have none, ex: "
                 .. "Exorcism on anything but undead and demons. Out of range still shows."
         return text .. "\n\nThe game hides creature types from addons, so this asks the game whether the "
-            .. "spell could be cast on the target.\n|cff808080Click: off, wrong target, can't cast.|r"
+            .. "spell could be cast on the target. It can't say for a spell with no range, ex: Thunder Clap, "
+            .. "which hits all around you, so it leaves such spells alone.\n\nThis is only about the target. "
+            .. "Cooldowns are always checked, and \"Short of energy\" decides what happens while you lack "
+            .. "rage, energy or mana.\n|cff808080Click: off, wrong target, can't cast.|r"
     end)
 
     -- the totems one of which must be down, ex: Flametongue Totem for Fire Nova. Shown when your
@@ -1030,7 +1039,8 @@ local function CreateConfig()
     end)
     power:SetPoint("LEFT", powerLabel, "RIGHT", 8, 0)
     Tooltip(power, "Short of energy", "What the icon does once the alert's criterion is met but the spell "
-        .. "still needs more energy, rage or mana, ex: 5 combo points with 20 energy.\n\n"
+        .. "still needs more energy, rage or mana, ex: 5 combo points with 20 energy, or Thunder Clap "
+        .. "missing from the target with 10 rage.\n\n"
         .. "|cffffd100Show it:|r the icon shows as usual.\n"
         .. "|cffffd100Dim it:|r the icon shows dimmed and grey until you can cast it.\n"
         .. "|cffffd100Hide it:|r the icon waits until you have the energy, and the sound plays then.\n\n"
@@ -1317,7 +1327,10 @@ local function CreateConfig()
         -- an on-the-target alert's icon is the game's aura button, which the rules can't draw on
         lookButton:SetShown(a ~= nil and a.kind ~= "aura")
         if a and a.kind == "aura" then looks:Hide() end
-        for _, w in ipairs(powerWidgets) do w:SetShown(castable) end
+        -- a debuff alert has the short of energy row (the first two), not the minimum
+        for i, w in ipairs(powerWidgets) do
+            w:SetShown(castable or (i <= 2 and a ~= nil and a.kind == "debuff"))
+        end
         -- the totem row, for those with totems; the sound moves up into it when it's hidden
         local totems = a ~= nil and (a.totems ~= nil or #OSA.BookTotems() > 0)
         totemLabel:SetShown(totems)
@@ -1343,7 +1356,7 @@ local function CreateConfig()
             on:SetChecked(not a.off)
             anytime:SetChecked(a.anytime and true or false)
             anyone:SetChecked(a.anyone and true or false)
-            when:SetText(KIND_TEXT[a.kind] or a.kind)
+            when:SetText(KIND_TEXT[a.missing and "missing" or a.kind] or a.kind)
             sound:SetText(a.sound or "ping")
             power:SetText(POWER_TEXT[a.power or "dim"])
             ShowNumber(cp)
@@ -1352,7 +1365,8 @@ local function CreateConfig()
             ShowNumber(earlyBox)
             ShowNumber(flashBox)
             earlyLabel:ClearAllPoints()
-            earlyLabel:SetPoint("TOPLEFT", castable and atLabel or soundLabel, "BOTTOMLEFT", 0, -22)
+            earlyLabel:SetPoint("TOPLEFT", castable and atLabel
+                or a.kind == "debuff" and powerWidgets[1] or soundLabel, "BOTTOMLEFT", 0, -22)
             earlyHint:SetText(a.kind == "debuff" and "sec before it falls off, 0 = off"
                 or "sec before its cooldown ends, 0 = off")
             ShowNumber(lasts)

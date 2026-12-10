@@ -7,6 +7,7 @@
 - **It's usable.** The spell can be cast and is off cooldown, ex: Riposte after a parry, Overpower after a dodge, Frost Nova coming back.
 - **Combo points reach.** A finisher is usable with at least the combo points you pick on your target, ex: Eviscerate at 5. 0 means any.
 - **My debuff falls off.** Your debuff on the target has run out, ex: Rupture or Shadow Word: Pain. When the game hides auras in combat, the debuff is timed from your cast. Its length comes from the debuff itself when it can be read, or from the spell's tooltip. You can also type it in.
+- **My debuff is missing.** The same, and also whenever your debuff isn't on your enemy target at all, in or out of combat, ex: Serpent Sting before you've put it on.
 - **A debuff is on the target.** Ex: Frostbite, which procs at random. Any debuff name or spell id, not only your spells, and yours or anyone's. In combat, when the game hides auras from addons, the game's own debuff button is shown in the icon's place.
 - **Next-swing spells** light up while they wait for your swing, ex: Heroic Strike, so you can see the click took.
 

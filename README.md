@@ -5,6 +5,7 @@ A WoW: Forever addon that shows a spell's icon and plays a sound when you should
 - **Usable:** the spell is off cooldown and usable, ex: Riposte or Overpower.
 - **Combo points:** a finisher is usable with at least the combo points you pick on your target. 0 means any.
 - **Debuff fell off:** your debuff is gone from the target, ex: Rupture.
+- **Debuff missing:** your debuff isn't on your enemy target, whether it fell off or you never put it on, in or out of combat, ex: Serpent Sting.
 - **Debuff is on:** a debuff is on your target, ex: Frostbite, which procs at random.
 
 Each alert can also:

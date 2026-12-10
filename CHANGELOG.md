@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.26.0
+
+### Added
+
+- **My debuff is missing**, a new "Alert when" choice: like "My debuff falls off", but the icon also shows whenever your debuff isn't on your enemy target, in or out of combat, not only after it has run out, ex: Serpent Sting on a fresh target. In combat, where the game hides the target's auras, a target you haven't cast it on this fight counts as missing. Also `/osa add <spell> missing [sec]`.
+- **Short of energy** for debuff alerts ("My debuff falls off" and "My debuff is missing"): once the debuff is gone, the icon shows, dims (the default) or hides while you lack the rage, energy or mana to put it back on, ex: Thunder Clap with 10 rage.
+
+### Fixed
+
+- "Can't cast" and "Wrong target" hid spells that have no range, such as Thunder Clap, all the time: the game's range check never answers for them. Such spells are no longer hidden by either.
+
 ## 0.25.0
 
 ### Added

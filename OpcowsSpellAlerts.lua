@@ -112,6 +112,8 @@ local function DB()
         if a.border ~= "action" and a.border ~= "thick" and a.border ~= "none" then a.border = nil end
         -- hidden while the target isn't one the spell can be cast on
         if a.wrongTarget ~= true and a.wrongTarget ~= "range" then a.wrongTarget = nil end
+        -- a debuff alert that shows whenever the debuff isn't on, not only once it falls off
+        if a.missing ~= true or a.kind ~= "debuff" then a.missing = nil end
         -- an aura alert's spell ids seen on the target, as a set
         if type(a.ids) == "table" then
             for id in pairs(a.ids) do
@@ -423,12 +425,31 @@ end
 -- or there's none. The game hides creature types, but its range check answers nil for a target the
 -- spell can't be cast on and false when it's out of range. a.wrongTarget = "range" (can't cast) also
 -- counts out of range. A hidden answer is never nil, so it shows.
+-- false when the spell surely has no range, ex: Thunder Clap, which hits around you: the range
+-- check answers nil for it whatever the target
+local function HasRange(spell)
+    local f = C_Spell and C_Spell.SpellHasRange or SpellHasRange
+    if f then
+        local ok, r = pcall(f, spell)
+        if ok and not issecretvalue(r) and r ~= nil then return Bool(r) ~= false end
+    end
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, spell)
+        local max = ok and type(info) == "table" and Num(info.maxRange)
+        if max then return max > 0 end
+    end
+    return true
+end
+
 function OSA.WrongTarget(a)
     if not a.wrongTarget or a.kind == "aura" then return false end
+    local spell = AlertSpell(a) or a.spell
+    -- no range: it needs no target and no check can say, so it never hides it
+    if not HasRange(spell) then return false end
     if not UnitExists("target") then return true end
     local f = C_Spell and C_Spell.IsSpellInRange or IsSpellInRange
     if not f then return false end
-    local ok, r = pcall(f, AlertSpell(a) or a.spell, "target")
+    local ok, r = pcall(f, spell, "target")
     if not ok or issecretvalue(r) then return false end
     if r == nil then return true end
     -- the old IsSpellInRange answers 0 for out of range
@@ -1091,11 +1112,19 @@ local function DebuffEarly(a, ends)
     return true
 end
 
+-- a "missing" alert (a.missing) also shows before the debuff was ever put on this target, and out
+-- of combat, where an empty read is believed
 local function DebuffState(a, id)
-    if not InCombat() or not Attackable() then return false end
+    if not Attackable() or not (InCombat() or a.missing) then return false end
     local rec = CastRecord(a, false)
-    local ends = rec and (rec.expires or (rec.dur and rec.at + rec.dur))
     local up, expires, duration = ReadDebuff(a)
+    -- seen up with no cast of ours this fight, ex: from before a fight: remembered, so that in
+    -- combat, where reads come back empty, it isn't taken for missing
+    if up and not rec and a.missing then
+        rec = CastRecord(a, true)
+        rec.at, rec.expires = GetTime(), expires
+    end
+    local ends = rec and (rec.expires or (rec.dur and rec.at + rec.dur))
     if up then
         if rec then
             rec.seenUp = true
@@ -1108,6 +1137,13 @@ local function DebuffState(a, id)
             end
         end
         return DebuffEarly(a, expires or ends)
+    end
+    -- not on: surely so out of combat, past a cast's travel time; in combat, when we haven't put
+    -- it on this target
+    if a.missing and (not rec or not InCombat() and GetTime() - rec.at > 1) then
+        -- forgotten, or a fight would take it for still on
+        if rec then casts[a.spell:lower()][TargetGUID() or "?"] = nil end
+        return EnoughCP(a)
     end
     if not rec then return false end
     local cdm = CDMActive(a)
@@ -1127,7 +1163,14 @@ local function SpellState(a)
     local id = AlertSpell(a)
     if not id then return false end
     if a.kind == "combo" then return ComboState(a, id) end
-    if a.kind == "debuff" then return DebuffState(a, id) end
+    if a.kind == "debuff" then
+        -- gone, and to be put back on: shown, dimmed or hidden while the spell waits on power.
+        -- A countdown while it's still up is left as it is.
+        local on = DebuffState(a, id)
+        if on ~= true or early[a] then return on end
+        local _, short = Usable(id)
+        return PowerRule(a, short)
+    end
     return UsableState(a, id)
 end
 
@@ -3165,7 +3208,8 @@ end
 -- slash commands ---------------------------------------------------------------------------------
 
 local function Describe(i, a)
-    local text = ("%d. %s, %s"):format(i, a.spell, a.kind == "aura" and "on the target" or a.kind)
+    local text = ("%d. %s, %s"):format(i, a.spell, a.kind == "aura" and "on the target"
+        or a.missing and "debuff missing" or a.kind)
     if a.kind == "aura" then
         text = text .. (a.anyone and ", anyone's" or ", yours")
         if Searching(a) then text = text .. ", looking up its spell ids" end
@@ -3178,6 +3222,7 @@ local function Describe(i, a)
         text = text .. (a.duration and (", lasts " .. a.duration .. " sec (set)")
             or d and (", lasts about " .. d .. " sec") or ", length unknown: /osa duration " .. i .. " <sec>")
         if a.early then text = text .. ", shows " .. a.early .. " sec before it falls off" end
+        text = text .. ", short of energy: " .. (a.power or "dim")
     end
     if a.kind == "usable" then
         text = text .. (a.anytime and ", no target needed" or ", in combat or with an enemy target")
@@ -3224,6 +3269,8 @@ local HELP = {
     "/osa add <spell> - alert when it's usable, ex: /osa add Riposte",
     "/osa add <spell> combo <n> - when it's usable with n combo points, ex: /osa add Eviscerate combo 5",
     "/osa add <spell> debuff [sec] - when your debuff falls off the target, ex: /osa add Rupture debuff",
+    "/osa add <spell> missing [sec] - whenever your debuff isn't on your enemy target, ex: /osa add "
+        .. "Serpent Sting missing",
     "/osa add <debuff> on - while the debuff is on the target, any name or spell id, ex: /osa add Frostbite on",
     "/osa need <n> <debuff, debuff...|off> - usable or combo alert n shows only while one of these "
         .. "debuffs is on the target, ex: /osa need 1 Frostbite, Frost Nova",
@@ -3359,6 +3406,11 @@ SlashCmdList.OPCOWSSPELLALERTS = function(msg)
     if cmd == "add" and rest ~= "" then
         local name, kind, arg = rest:match("^(.-)%s+(combo)%s*(%d*)$")
         if not name then name, kind, arg = rest:match("^(.-)%s+(debuff)%s*(%d*)$") end
+        local missing
+        if not name then
+            name, arg = rest:match("^(.-)%s+missing%s*(%d*)$")
+            if name then kind, missing = "debuff", true end
+        end
         if not name then name, kind = rest:match("^(.-)%s+(usable)$") end
         if not name then
             name, kind = rest:match("^(.-)%s+(on)$")
@@ -3378,7 +3430,7 @@ SlashCmdList.OPCOWSSPELLALERTS = function(msg)
         end
         local a = { spell = e.name, kind = kind }
         if kind == "combo" then a.cp = math.min(5, tonumber(arg) or 0) end
-        if kind == "debuff" then a.duration = tonumber(arg) end
+        if kind == "debuff" then a.duration, a.missing = tonumber(arg), missing end
         table.insert(db.alerts, a)
         Print("added " .. Describe(#db.alerts, a))
     elseif cmd == "list" then
