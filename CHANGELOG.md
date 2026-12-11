@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+
+### Fixed
+
+- **Only with at least** now works in combat. The game hides your energy and rage from addons in combat, so the minimum was skipped and the icon showed below it, ex: Heroic Strike at 60 rage showing at 20. Now the game checks the minimum itself and shows the icon only once you reach it. In combat it plays no sound and doesn't fade in, as the addon can't tell when that happens.
+
 ## 0.26.0
 
 ### Added

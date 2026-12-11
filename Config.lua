@@ -1057,7 +1057,8 @@ local function CreateConfig()
     atHint:SetPoint("LEFT", atPower, "RIGHT", 6, 0)
     Tooltip(atPower, "Minimum energy", "The icon only shows once you have at least this much energy, rage "
         .. "or mana, ex: 90 for a spell you use to dump energy before it caps. The sound plays when you "
-        .. "reach it.\n\n0 = no minimum.")
+        .. "reach it.\n\nIn combat the game hides your energy and rage from addons, so the game checks the "
+        .. "minimum itself: the icon still waits for it, but plays no sound and doesn't fade.\n\n0 = no minimum.")
 
     -- placed under the energy rows, or under the sound for a debuff alert, which has none
     local earlyLabel = Label(edit, "Show early:", "GameFontHighlightSmall")

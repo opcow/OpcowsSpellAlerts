@@ -508,7 +508,8 @@ local function PlayerPower()
 end
 
 -- false when the alert wants at least so much power and you have less, ex: an energy dump at 90.
--- When the game hides your power the minimum is ignored.
+-- When the game hides your power it's true here, and the icon is drawn by the game's check, see
+-- OSA.PowerGate.
 local function EnoughPower(a)
     local need = a.atPower
     if not need or need <= 0 then return true end
@@ -2193,6 +2194,44 @@ local function CanCurve()
     return C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType and true or false
 end
 
+-- An alert's minimum power ("Only with at least") when the game hides your power, ex: rage in
+-- combat: { pType, frac } for the game to check, or nil when it's read here or there is none.
+function OSA.PowerGate(a)
+    local need = a.atPower
+    if not need or need <= 0 or (a.kind ~= "usable" and a.kind ~= "combo") then return nil end
+    if PlayerPower() ~= nil then return nil end
+    local okT, pType = pcall(UnitPowerType, "player")
+    pType = okT and Num(pType) or 0
+    local okM, m = pcall(UnitPowerMax, "player", pType)
+    m = okM and Num(m)
+    if m and m > 0 then powerMax[pType] = m end
+    -- power is whole, so 60 of 100 counts from 59.5
+    return { pType = pType, frac = (need - 0.5) / (powerMax[pType] or 100) }
+end
+
+-- sets frame f's alpha to top when your power is at the gate's minimum, else 0. The game does the
+-- check, as only it can read the power. False when it can't be asked.
+function OSA.SetGateAlpha(f, gate, top)
+    if not (UnitPowerPercent and CanCurve()) then return false end
+    local key = ("gate:%s:%s"):format(gate.frac, top)
+    local c = curves[key]
+    if c == nil then
+        local ok, made = pcall(function()
+            local curve = C_CurveUtil.CreateCurve()
+            curve:SetType(Enum.LuaCurveType.Step)
+            curve:AddPoint(0, 0)
+            curve:AddPoint(math.min(math.max(gate.frac, 0.0001), 1), top)
+            if gate.frac < 1 then curve:AddPoint(1, top) end
+            return curve
+        end)
+        c = ok and made or false
+        curves[key] = c
+    end
+    if not c then return false end
+    local ok, v = pcall(UnitPowerPercent, "player", gate.pType, false, c)
+    return ok and pcall(f.SetAlpha, f, v) or false
+end
+
 local HUGE = math.huge
 -- where the rule holds, from lo up to, not including, hi. Power and combo points are whole, so
 -- "< 30" is 29 or less and "= 30" is 30. Health is a percent with fractions: "< 30" is under 30%,
@@ -2737,6 +2776,7 @@ local function TraceState(a, on)
     table.insert(parts, ("combat %s, enemy target %s, combo points %s, power %s, enough power %s, no target needed %s")
         :format(tostring(InCombat()), tostring(Attackable()), Show(ComboPoints()), Show(PlayerPower()),
             tostring(EnoughPower(a)), tostring(a.anytime or false)))
+    if OSA.PowerGate(a) then table.insert(parts, "power hidden, the game checks the minimum") end
     -- kept in the saved variables, not chat, as there's too much to read there. The game writes it
     -- to WTF\...\SavedVariables\OpcowsSpellAlerts.lua on /reload or logout.
     local db = DB()
@@ -2758,10 +2798,12 @@ function OSA.Update()
         local on, secret, dim = State(a)
         if db.debug and not preview then TraceState(a, on) end
         if preview then on, secret, dim = true, nil, nil end
+        -- your power hidden, the game checks the minimum, and it can't tell us, so no sound
+        local gate = not preview and on == true and OSA.PowerGate(a) or nil
         -- the sound plays when the alert is ready, not when it shows early
         local ready = on == true and not early[a]
         if on ~= nil and not preview then
-            if ready and not wasOn[a] then
+            if ready and not wasOn[a] and not gate then
                 PlayAlertSound(a)
                 -- coming from the countdown the icon is already showing, so it doesn't fade in
                 readyAt[a] = wasEarly[a] and now - FADE_IN or now
@@ -2781,9 +2823,11 @@ function OSA.Update()
         if queued and on ~= true and not Suppressed(a) then
             on, secret, dim, flash = true, nil, nil, nil
         end
+        -- a click waiting for the swing shows whatever the power
+        if queued then gate = nil end
         if on ~= false then
             showing[AlertKey(a)] = { a = a, on = on, secret = secret, dim = dim, flash = flash,
-                queued = queued, queuedSecret = queuedSecret,
+                queued = queued, queuedSecret = queuedSecret, powerGate = gate,
                 -- Blizzard's button is the icon, ours only keeps its place under it
                 live = not preview and a.kind == "aura" and Live(a) or nil,
                 -- our icon goes inside Blizzard's button, which shows only while a debuff is on
@@ -2853,6 +2897,10 @@ function OSA.Update()
             if on == nil and secret ~= nil then
                 -- only the game knows: let it set the alpha, and play no sound
                 if not (f.SetAlphaFromBoolean and pcall(f.SetAlphaFromBoolean, f, secret, 1, 0)) then f:SetAlpha(1) end
+            elseif s.powerGate and not db.unlocked then
+                -- your power hidden: the game shows it at the minimum, without the fade
+                f.flash = nil
+                if not OSA.SetGateAlpha(f, s.powerGate, alpha) then f:SetAlpha(alpha) end
             end
             f.live = nil
             -- unlocked, our icon shows so it can be dragged
@@ -2872,11 +2920,14 @@ function OSA.Update()
                 if l.gate and on == nil and secret ~= nil and not (l.holder.SetAlphaFromBoolean
                     and pcall(l.holder.SetAlphaFromBoolean, l.holder, secret, full, 0)) then
                     l.holder:SetAlpha(full)
+                elseif s.powerGate and not (on == nil and secret ~= nil) then
+                    f.flash = nil
+                    if not OSA.SetGateAlpha(l.holder, s.powerGate, full) then l.holder:SetAlpha(full) end
                 end
                 liveShown[a] = true
             end
             -- a Blizzard button, or an icon the game shows or hides, isn't drawn going
-            sl.alpha = not l and on ~= nil and (flash and alpha * FlashAlpha(a.flash, now - flash) or alpha) or nil
+            sl.alpha = not l and on ~= nil and not s.powerGate and (flash and alpha * FlashAlpha(a.flash, now - flash) or alpha) or nil
             f:Show()
         end
     end
